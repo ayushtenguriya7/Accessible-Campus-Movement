@@ -1,6 +1,13 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  useOptimistic,
+  startTransition,
+} from "react";
 import { getAdminReportsAction } from "@/app/actions/adminReports";
 
 const PROBLEM_LABELS = {
@@ -168,6 +175,17 @@ export default function EstateAdminDashboard({
   const feedbackTimerRef = useRef(null);
   const todayKolkata = useMemo(() => getKolkataToday(), []);
 
+  // Optimistic list so status changes appear immediately while PATCH runs
+  const [optimisticReports, addOptimisticStatus] = useOptimistic(
+    reports,
+    (currentReports, { reportKey, newStatus }) =>
+      currentReports.map((r) =>
+        (r.key || `${r.source}-${r.id}`) === reportKey
+          ? { ...r, status: newStatus }
+          : r
+      )
+  );
+
   useEffect(() => {
     return () => {
       if (feedbackTimerRef.current) {
@@ -264,52 +282,77 @@ export default function EstateAdminDashboard({
   ]);
 
   // Status transition handler calling PATCH /api/barriers/[id] or /api/lift-reports/[id]
-  const handleStatusChange = async (report, newStatus) => {
-    try {
-      const reportKey = report.key || `${report.source}-${report.id}`;
-      setUpdatingId(reportKey);
-      setFeedback({ type: "", message: "" });
+  const handleStatusChange = (report, newStatus) => {
+    const reportKey = report.key || `${report.source}-${report.id}`;
+    setUpdatingId(reportKey);
+    setFeedback({ type: "", message: "" });
 
-      const url = getReportPatchUrl(report);
+    startTransition(async () => {
+      // Immediately show the new status in the UI; React rolls back if the request fails
+      addOptimisticStatus({ reportKey, newStatus });
 
-      const response = await fetch(url, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
-      });
+      try {
+        const url = getReportPatchUrl(report);
 
-      const data = await response.json().catch(() => ({}));
+        const response = await fetch(url, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: newStatus }),
+        });
 
-      if (!response.ok) {
-        throw new Error(data?.error || "Failed to update status");
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          throw new Error(data?.error || "Failed to update status");
+        }
+
+        // Refresh reports and KPIs silently without flashing the loading spinner
+        const updated = await getAdminReportsAction({
+          search: debouncedSearch,
+          problem: problemFilter,
+          status: statusFilter,
+          from: fromDate,
+          to: toDate,
+          page,
+          pageSize,
+        });
+
+        if (updated?.ok) {
+          if (updated.reports?.length === 0 && updated.total > 0 && page > 1) {
+            setPage(Math.max(1, updated.totalPages || page - 1));
+          } else {
+            setReports(updated.reports || []);
+          }
+          if (updated.kpis) setKpis(updated.kpis);
+          if (updated.counts) setCounts(updated.counts);
+          setTotal(updated.total ?? 0);
+          setTotalPages(updated.totalPages ?? 1);
+        }
+
+        setFeedback({
+          type: "success",
+          message: `Ticket #${report.id} marked as ${newStatus.replace("_", " ")}.`,
+        });
+
+        if (onReportUpdated) {
+          await onReportUpdated();
+        }
+      } catch (err) {
+        setFeedback({
+          type: "error",
+          message: err.message || "Failed to update ticket",
+        });
+      } finally {
+        setUpdatingId(null);
+        if (feedbackTimerRef.current) {
+          clearTimeout(feedbackTimerRef.current);
+        }
+        feedbackTimerRef.current = setTimeout(
+          () => setFeedback({ type: "", message: "" }),
+          3000
+        );
       }
-
-      setFeedback({
-        type: "success",
-        message: `Ticket #${report.id} marked as ${newStatus.replace("_", " ")}.`,
-      });
-
-      // Refresh current page and KPIs
-      setRefreshTrigger((prev) => prev + 1);
-
-      if (onReportUpdated) {
-        await onReportUpdated();
-      }
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message: err.message || "Failed to update ticket",
-      });
-    } finally {
-      setUpdatingId(null);
-      if (feedbackTimerRef.current) {
-        clearTimeout(feedbackTimerRef.current);
-      }
-      feedbackTimerRef.current = setTimeout(
-        () => setFeedback({ type: "", message: "" }),
-        3000
-      );
-    }
+    });
   };
 
   // Quick date range selectors
@@ -657,7 +700,7 @@ export default function EstateAdminDashboard({
             Retry
           </button>
         </div>
-      ) : reports.length === 0 ? (
+      ) : optimisticReports.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-lg p-12 text-center">
           <p className="text-sm font-medium text-slate-700 mb-1">
             No reports match your filters
@@ -708,7 +751,7 @@ export default function EstateAdminDashboard({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {reports.map((report) => {
+              {optimisticReports.map((report) => {
                 const reportKey = report.key || `${report.source}-${report.id}`;
                 const isUpdating = updatingId === reportKey;
 

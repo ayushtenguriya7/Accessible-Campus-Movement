@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
+import { getAdminReportsAction } from "@/app/actions/adminReports";
 
 const PROBLEM_LABELS = {
   all: "All problems",
@@ -125,10 +126,8 @@ function getPageNumbers(currentPage, totalPages) {
 }
 
 export default function EstateAdminDashboard({
-  reports: initialReports = [],
   onReportUpdated,
   onViewOnMap,
-  user,
 }) {
   // Filter states
   const [searchInput, setSearchInput] = useState("");
@@ -166,8 +165,16 @@ export default function EstateAdminDashboard({
   const [feedback, setFeedback] = useState({ type: "", message: "" });
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
-  const abortControllerRef = useRef(null);
+  const feedbackTimerRef = useRef(null);
   const todayKolkata = useMemo(() => getKolkataToday(), []);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   // Determine whether any filter is currently active
   const hasActiveFilters = Boolean(
@@ -187,49 +194,28 @@ export default function EstateAdminDashboard({
     return () => clearTimeout(handler);
   }, [searchInput]);
 
-  // Fetch reports from GET /api/admin/barrier-reports with server-side filters & pagination
+  // Fetch reports via Server Action with server-side filters & pagination
   useEffect(() => {
-    // Abort previous in-flight request if any
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
+    let cancelled = false;
 
     async function loadReports() {
       try {
         setLoading(true);
         setError(null);
 
-        const params = new URLSearchParams();
-        params.set("page", String(page));
-        params.set("pageSize", String(pageSize));
+        const data = await getAdminReportsAction({
+          search: debouncedSearch,
+          problem: problemFilter,
+          status: statusFilter,
+          from: fromDate,
+          to: toDate,
+          page,
+          pageSize,
+        });
 
-        if (debouncedSearch) {
-          params.set("search", debouncedSearch);
-        }
-        if (problemFilter !== "all") {
-          params.set("problem", problemFilter);
-        }
-        if (statusFilter !== "all") {
-          params.set("status", statusFilter);
-        }
-        if (fromDate) {
-          params.set("from", fromDate);
-        }
-        if (toDate) {
-          params.set("to", toDate);
-        }
+        if (cancelled) return;
 
-        const res = await fetch(
-          `/api/admin/barrier-reports?${params.toString()}`,
-          { signal: controller.signal }
-        );
-
-        const data = await res.json().catch(() => ({}));
-
-        if (!res.ok) {
+        if (!data?.ok) {
           throw new Error(
             data?.error || "Failed to load admin barrier reports."
           );
@@ -251,12 +237,11 @@ export default function EstateAdminDashboard({
           setPage(data.page);
         }
       } catch (err) {
-        if (err.name === "AbortError") {
-          return;
+        if (!cancelled) {
+          setError(err.message || "Failed to load barrier reports.");
         }
-        setError(err.message || "Failed to load barrier reports.");
       } finally {
-        if (abortControllerRef.current === controller) {
+        if (!cancelled) {
           setLoading(false);
         }
       }
@@ -265,7 +250,7 @@ export default function EstateAdminDashboard({
     loadReports();
 
     return () => {
-      controller.abort();
+      cancelled = true;
     };
   }, [
     page,
@@ -317,7 +302,13 @@ export default function EstateAdminDashboard({
       });
     } finally {
       setUpdatingId(null);
-      setTimeout(() => setFeedback({ type: "", message: "" }), 3000);
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+      feedbackTimerRef.current = setTimeout(
+        () => setFeedback({ type: "", message: "" }),
+        3000
+      );
     }
   };
 

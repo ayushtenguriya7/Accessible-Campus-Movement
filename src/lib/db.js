@@ -1,8 +1,5 @@
 import { Pool } from 'pg';
 
-// Single PostgreSQL connection pool (reused across Next.js hot reloads in development)
-let pool;
-
 function createPool() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
@@ -19,24 +16,16 @@ function createPool() {
   });
 }
 
+// Reuse a single PostgreSQL pool across requests and Next.js hot reloads
 export function getPool() {
-  if (process.env.NODE_ENV !== 'production') {
-    if (!globalThis.__pgPool) {
-      globalThis.__pgPool = createPool();
-    }
-    return globalThis.__pgPool;
+  if (!globalThis.__pgPool) {
+    globalThis.__pgPool = createPool();
   }
-
-  if (!pool) {
-    pool = createPool();
-  }
-  return pool;
+  return globalThis.__pgPool;
 }
 
-// Simple helper function to run database queries
 export async function query(sqlText, sqlParams) {
-  const client = getPool();
-  return client.query(sqlText, sqlParams);
+  return getPool().query(sqlText, sqlParams);
 }
 
 export default getPool;

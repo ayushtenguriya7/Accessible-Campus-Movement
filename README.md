@@ -1,50 +1,61 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# Accessible Campus Movement — University Navigation System (UNS)
+
+A Next.js and PostgreSQL web portal for accessible campus navigation, barrier reporting, and estate resolution.
+
+## Modules
+
+1. **Accessible Route Service** — Displays campus buildings on an interactive Leaflet (OpenStreetMap) map, calculates walking routes, and shows per-building ramp, lift, and stair availability.
+2. **Barrier Reporting Service** — Allows students and staff to report blocked paths (construction, waterlogging, broken ramps, locked gates, etc.) or broken lifts directly from the map and view detour routes around active barriers.
+3. **Estate Resolution Service** — Provides an **Estate Console** for `estate_staff` with KPI summary cards, server-side search/filters/pagination via Next.js Server Actions, optimistic status updates (`pending` → `in_progress` → `resolved`), and **View on Map** navigation.
+
+## Tech Stack
+
+- **Framework:** Next.js 16 (App Router, Turbopack, `src/proxy.js` auth/role gatekeeper, Server Actions)
+- **Frontend:** React 19, Tailwind CSS v4, Leaflet (`next/dynamic` with `ssr: false`)
+- **Validation:** Zod
+- **Authentication & Security:** `bcryptjs` password hashing, `jose` HS256 JWTs in `httpOnly` cookies
+- **Database:** PostgreSQL (Neon) via `pg` connection pool (`src/lib/db.js`)
 
 ## Getting Started
 
-First, run the development server:
+1. **Configure environment variables** in `.env.local` (see `.env.example`):
+   ```env
+   DATABASE_URL=postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/DBNAME?sslmode=require
+   JWT_SECRET=replace_with_a_long_random_secret_string
+   ```
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+2. **Seed the database** (run in order):
+   ```bash
+   psql "$DATABASE_URL" -f db/users.sql
+   psql "$DATABASE_URL" -f db/buildings.sql
+   psql "$DATABASE_URL" -f db/barrier_reports.sql
+   psql "$DATABASE_URL" -f db/barrier_report_places.sql
+   psql "$DATABASE_URL" -f db/lift_reports.sql
+   ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+3. **Install dependencies and run the development server:**
+   ```bash
+   npm install
+   npm run dev
+   ```
+   Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `npm run dev` — Start development server
+- `npm run build` — Create production build
+- `npm run start` — Start production server
+- `npm run lint` — Run ESLint
 
 ## Test Accounts (For Development Only)
 
-These test accounts correspond to the seeds in `db/users.sql` for local development:
+Seed accounts from `db/users.sql`:
 
 | Role | Registration No | Password | Purpose |
-|---|---|---|---|
-| Student | `11111111` | `student123` | Student role and route planning |
-| Estate Staff | `22222222` | `staff123` | Estate maintenance & staff view |
+| :--- | :--- | :--- | :--- |
+| Student | `11111111` | `student123` | Student route planning & barrier reporting |
+| Estate Staff | `22222222` | `staff123` | Estate Console & ticket resolution |
 
-To seed your local database with these users:
-```bash
-psql "$DATABASE_URL" -f db/users.sql
-```
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Additional development accounts seeded in the shared Neon database (password: `12345678`):
+- **Students:** `12340001`, `12340002`, `12340003`
+- **Estate Staff:** `22340001`, `22340002`
